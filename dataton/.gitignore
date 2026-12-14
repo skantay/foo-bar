@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+cache/
+runs/
+models/
+open/videos/
+*.mov
+labeling/part*/
+open_aug/

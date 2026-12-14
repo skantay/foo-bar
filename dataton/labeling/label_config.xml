@@ -1,0 +1,19 @@
+<View>
+  <Image name="image" value="$image" zoom="true"/>
+  <RectangleLabels name="label" toName="image">
+    <Label value="cash" background="#2ca02c"/>
+    <Label value="safe_open" background="#d62728"/>
+    <Label value="safe_closed" background="#7f7f7f"/>
+    <Label value="key_in_safe" background="#ff7f0e"/>
+    <Label value="id_card" background="#1f77b4"/>
+    <Label value="door_open" background="#9467bd"/>
+    <Label value="door_closed" background="#8c564b"/>
+    <Label value="collector_bag" background="#bcbd22"/>
+    <Label value="personal_bag" background="#e377c2"/>
+    <Label value="smartphone" background="#17becf"/>
+    <Label value="food_drink" background="#aec7e8"/>
+    <Label value="documents" background="#ffbb78"/>
+    <Label value="laptop_screen_on" background="#98df8a"/>
+    <Label value="laptop_screen_off" background="#c5b0d5"/>
+  </RectangleLabels>
+</View>
