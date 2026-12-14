@@ -111,3 +111,11 @@ def track_people(frames: list[dict], fps: float, min_score: float = 0.35, min_du
                 tracks.append(Track(next_id, [fr["t"]], [d["box"]], [d["score"]], hists[di]))
                 next_id += 1
     return [tr for tr in tracks if tr.duration >= min_duration]
+
+
+def seated_box(track) -> np.ndarray:
+    """Рабочее место = сидячее положение кассира: медиана её боксов из нижней части распределения роста
+    (стоя у сейфа или в проходе она выше — эти кадры размывали бы место)."""
+    boxes = track.arr()
+    hs = boxes[:, 3] - boxes[:, 1]
+    return np.median(boxes[hs <= np.percentile(hs, 60)], axis=0)

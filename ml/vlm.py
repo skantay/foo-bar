@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 os.environ.setdefault("HF_HOME", str(ROOT / "models" / "hf"))
 os.environ.setdefault("HF_HUB_OFFLINE", "1")  # после загрузки весов интернет не нужен
 
-MODEL_ID = os.environ.get("VLM_MODEL", "mlx-community/Qwen3-VL-4B-Instruct-4bit")
+MODEL_ID = os.environ.get("VLM_MODEL", "mlx-community/Qwen3.5-9B-4bit")
 
 
 class VLM:

@@ -6,3 +6,4 @@ models/
 open/videos/
 *.mov
 labeling/part*/
+open_aug/

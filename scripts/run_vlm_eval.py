@@ -11,5 +11,6 @@ if __name__ == "__main__":
     ap.add_argument("out", nargs="?", default="runs/vlm_v1.json")
     ap.add_argument("ids", nargs="*")
     ap.add_argument("--reuse", help="взять ответы скана VLM из прошлого прогона (быстрая перенастройка правил)")
+    ap.add_argument("--labels", default="data/labels.json")
     a = ap.parse_args()
-    main_eval(a.ids or None, a.out, reuse=a.reuse)
+    main_eval(a.ids or None, a.out, reuse=a.reuse, labels_file=a.labels)

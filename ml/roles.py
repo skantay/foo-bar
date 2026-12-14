@@ -14,7 +14,7 @@ import cv2
 import numpy as np
 
 from .timeline import find_static
-from .tracking import clothes_hist, hist_dist, iou, track_people
+from .tracking import clothes_hist, hist_dist, iou, seated_box, track_people
 
 BAGS = {"handbag", "backpack", "suitcase"}
 
@@ -72,7 +72,7 @@ def build_scene(det: dict, frame_dir: Path | None = None) -> Scene:
     times = np.array([f["t"] for f in frames])
     tracks = track_people(frames, fps)
     cashier = max(tracks, key=lambda t: t.duration)
-    seat = np.median(cashier.arr(), axis=0)
+    seat = seated_box(cashier)
     seat_h = seat[3] - seat[1]
     static = find_static(frames)
     tables = [s for s in static if s["cls"] == "diningtable"]

@@ -15,8 +15,12 @@ FPS, BATCH = 5.0, 16
 
 
 def main():
-    labels = json.loads((ROOT / "data" / "labels.json").read_text())
-    only = set(sys.argv[1:])
+    args = sys.argv[1:]
+    labels_file = "data/labels.json"
+    if args and args[0].endswith(".json"):
+        labels_file, args = args[0], args[1:]
+    labels = json.loads((ROOT / labels_file).read_text())
+    only = set(args)
     det = Detector()
     for v in labels:
         if only and v["id"] not in only:

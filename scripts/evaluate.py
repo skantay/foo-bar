@@ -4,9 +4,12 @@
 """
 import argparse
 import json
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from ml.report import normalize_type  # noqa: E402
 
 
 def evaluate(preds: dict, labels: list[dict], tol: float = 3.0) -> dict:
@@ -14,6 +17,8 @@ def evaluate(preds: dict, labels: list[dict], tol: float = 3.0) -> dict:
     dt_errors, type_hits, matched, gt_events, rows = [], 0, 0, 0, []
     for v in labels:
         p = preds.get(v["id"], {"verdict": "no_violation", "violations": []})
+        p = {**p, "violations": [{**x, "type": normalize_type(str(x.get("type"))) or str(x.get("type"))}
+                                 for x in p.get("violations") or []]}
         gt_pos, pred_pos = v["verdict"] == "violation", p["verdict"] == "violation"
         tp += gt_pos and pred_pos
         fn += gt_pos and not pred_pos
@@ -48,8 +53,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("preds")
     ap.add_argument("--tol", type=float, default=3.0)
+    ap.add_argument("--labels", default="data/labels.json")
     args = ap.parse_args()
-    labels = json.loads((ROOT / "data" / "labels.json").read_text())
+    labels = json.loads((ROOT / args.labels).read_text())
     res = evaluate(json.loads(Path(args.preds).read_text()), labels, args.tol)
     for k, val in res.items():
         if k != "errors":

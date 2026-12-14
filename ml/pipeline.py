@@ -10,7 +10,7 @@ from typing import Callable
 import cv2
 import numpy as np
 
-from .checks import DESK_EXTRA, DESK_MONEY, SCAN
+from .checks import DESK_EXTRA, DESK_MONEY, OUTSIDER, SCAN
 from .rules import TYPES, rule_text
 from .timeline import find_static
 from .video import iter_frames, read_frame_at, video_info
@@ -55,11 +55,11 @@ def _yes(ans: dict, key: str) -> bool:
 
 def seat_box(det: dict) -> np.ndarray | None:
     """Рабочее место кассира = медианный бокс самого длинного трека (кассир сидит дольше всех)."""
-    from .tracking import track_people
+    from .tracking import seated_box, track_people
     tracks = track_people(det["frames"], det["fps"])
     if not tracks:
         return None
-    return np.median(max(tracks, key=lambda t: t.duration).arr(), axis=0)
+    return seated_box(max(tracks, key=lambda t: t.duration))
 
 
 def seat_empty_intervals(det: dict, seat: np.ndarray, min_len: float = 2.0) -> list[tuple[float, float]]:
@@ -129,6 +129,25 @@ def check_cashier_left(video: Path, det: dict, static: list[dict], vlm, duration
             out.append(Finding("workstation_unlocked", t_off,
                                f"{left}; экран ноутбука остаётся включённым, без блокировки", 0.7, [t_off, t_look]))
     return out
+
+
+def check_food(det: dict, seat: np.ndarray, min_share: float = 0.35, hold: float = 2.0) -> list[Finding]:
+    """Напиток/еда на рабочем месте кассира большую часть видео (п. 12 по смыслу).
+    «Телефон» детектора не используем: он путает с ним стационарный телефон и калькулятор."""
+    food = {"cup", "bottle", "sandwich", "donut", "cake", "banana", "apple", "wine glass"}
+    x1, y1, x2, y2 = workplace_box(seat, (10 ** 6, 10 ** 6))
+    frames = det["frames"]
+    present = np.array([any(d["cls"] in food and d["score"] > 0.3 and x1 <= (d["box"][0] + d["box"][2]) / 2 <= x2
+                            and y1 <= (d["box"][1] + d["box"][3]) / 2 <= y2 for d in f["dets"]) for f in frames])
+    if present.mean() < min_share:
+        return []
+    k = int(hold * det["fps"])
+    for i in range(len(present) - k):
+        if present[i:i + k].all():
+            t = frames[i]["t"]
+            return [Finding("food_drink", t, f"с {t:.0f}-й секунды на рабочем месте кассира стоит напиток/еда",
+                            0.5, [t, t + 2])]
+    return []
 
 
 def check_next_client(video: Path, scene, vlm, duration: float) -> list[Finding]:
@@ -245,8 +264,17 @@ def analyze(video: Path, detector, vlm, det_cache: dict | None = None, frame_dir
     progress("roles")
     from .roles import build_scene
     scene = build_scene(det, frame_dir)
-    findings = [Finding("outsider_in_room", t, f"на {t:.0f}-й секунде {why}", 0.6, [t, t + 1.5])
-                for t, why in scene.outsider_events if why.startswith("второй")]
+    findings = []
+    for t, why in scene.outsider_events:
+        if not why.startswith("второй"):
+            continue
+        # детектор видит двоих у стола — VLM подтверждает, что это посторонний, а не кассир/клиент
+        ans = vlm.ask_json(_frames(video, [t, t + 1.0, t + 2.0], duration), OUTSIDER)
+        if _yes(ans, "outsider_present"):
+            who = str(ans.get("who") or "").strip()
+            findings.append(Finding("outsider_in_room", t, f"на {t:.0f}-й секунде во время обслуживания в кассе "
+                                    f"находится посторонний ({who})" if who else f"на {t:.0f}-й секунде {why}",
+                                    0.6, [t, t + 1.5]))
     for v in scene.visits:
         # Miro: X-17 — сумку приняли сразу, без удостоверения, визит < 10 с; X-16 — сначала удостоверение
         if v.role == "collector" and v.end - v.start < 12:
@@ -254,6 +282,7 @@ def analyze(video: Path, detector, vlm, det_cache: dict | None = None, frame_dir
                                     f"на {v.start:.0f}-й секунде входит инкассатор с сумкой; визит длится "
                                     f"{v.end - v.start:.0f} с, предъявления удостоверения на видео не видно",
                                     0.5, [v.start, (v.start + v.end) / 2]))
+    findings += check_food(det, scene.seat)
     progress("vlm_next_client")
     findings += check_next_client(video, scene, vlm, duration)
     progress("vlm_cashier_left")
@@ -272,12 +301,12 @@ def analyze(video: Path, detector, vlm, det_cache: dict | None = None, frame_dir
 
 
 def main_eval(ids: list[str] | None = None, out: str = "runs/vlm.json", scan_step: float = 3.0,
-              reuse: str | None = None):
+              reuse: str | None = None, labels_file: str = "data/labels.json"):
     """Прогон по обучающим видео с кэшем детекций — для scripts/evaluate.py."""
     root = Path(__file__).resolve().parents[1]
     from .vlm import VLM
     vlm = VLM()
-    labels = json.loads((root / "data" / "labels.json").read_text())
+    labels = json.loads((root / labels_file).read_text())
     out_path = root / out
     preds = json.loads(out_path.read_text()) if out_path.exists() else {}
     old = json.loads((root / reuse).read_text()) if reuse else {}
