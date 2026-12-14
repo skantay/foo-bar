@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DEV диалоги</title>
+<style>
+  :root { --bg:#f6f7f9; --panel:#fff; --line:#e3e6ea; --text:#1d2329; --muted:#6b7480; --accent:#2563eb;
+          --op:#e8f0ff; --cl:#fff; --bot:#f1f1f4; --sys:transparent; --hl:#fff4c2; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.45 -apple-system, system-ui, sans-serif; background:var(--bg); color:var(--text);
+         display:grid; grid-template-columns:300px 1fr; height:100vh; }
+  aside { border-right:1px solid var(--line); background:var(--panel); display:flex; flex-direction:column; min-height:0; }
+  .filters { padding:10px; display:flex; flex-wrap:wrap; gap:6px; border-bottom:1px solid var(--line); }
+  .filters input { flex:1 1 100%; padding:6px 8px; border:1px solid var(--line); border-radius:6px; }
+  .filters button { border:1px solid var(--line); background:#fff; border-radius:14px; padding:3px 10px; cursor:pointer; font-size:12px; }
+  .filters button.on { background:var(--accent); color:#fff; border-color:var(--accent); }
+  #list { overflow:auto; flex:1; }
+  .item { padding:8px 12px; border-bottom:1px solid var(--line); cursor:pointer; }
+  .item:hover { background:#f3f6fb; }
+  .item.active { background:#e8f0ff; }
+  .item .id { font-weight:600; }
+  .item .meta { color:var(--muted); font-size:12px; }
+  .item .preview { color:var(--muted); font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  main { display:flex; flex-direction:column; min-height:0; }
+  header { padding:12px 18px; background:var(--panel); border-bottom:1px solid var(--line); }
+  header h1 { margin:0 0 4px; font-size:17px; }
+  header .meta { color:var(--muted); font-size:12px; }
+  audio { width:100%; margin-top:8px; }
+  .hint { color:var(--muted); font-size:12px; margin-top:4px; }
+  #tr { overflow:auto; padding:14px 18px 40px; flex:1; }
+  .msg { display:grid; grid-template-columns:150px 1fr; gap:10px; padding:6px 10px; border-radius:8px; margin-bottom:4px; }
+  .msg .ts { color:var(--muted); font-size:12px; font-variant-numeric:tabular-nums; }
+  .msg .sp { font-size:11px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); }
+  .msg.operator { background:var(--op); }
+  .msg.client { background:var(--cl); border:1px solid var(--line); }
+  .msg.bot { background:var(--bot); }
+  .msg.system { color:var(--muted); font-style:italic; font-size:12px; }
+  .msg.seekable { cursor:pointer; }
+  .msg.seekable:hover { outline:1px solid var(--accent); }
+  .msg.playing { background:var(--hl) !important; }
+  .count { color:var(--muted); font-size:12px; padding:6px 12px; }
+</style>
+</head>
+<body>
+<aside>
+  <div class="filters">
+    <input id="q" placeholder="Поиск по ID или тексту">
+    <button data-f="all" class="on">Все</button>
+    <button data-f="RU">RU</button><button data-f="KZ">KZ</button><button data-f="EN">EN</button>
+    <button data-f="voice call">Звонки</button>
+  </div>
+  <div class="count" id="count"></div>
+  <div id="list"></div>
+</aside>
+<main>
+  <header id="hd"><h1>Выберите диалог</h1></header>
+  <div id="tr"></div>
+</main>
+<script>
+const DATA = /*DATA*/;
+const records = DATA.data.records;
+let filter = 'all', current = null, offsets = [];
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+// Звонки: смещение в аудио = время от старта записи минус паузы ("приостановлены" → "возобновлены").
+function audioOffsets(tr) {
+  const t = tr.map(m => Date.parse(m.timestamp));
+  let start = t[0];
+  const startIdx = tr.findIndex(m => m.speaker === 'system' && /(запущены|басталды)/i.test(m.text));
+  if (startIdx >= 0) start = t[startIdx];
+  let paused = 0, pauseAt = null;
+  return tr.map((m, i) => {
+    if (m.speaker === 'system' && /приостановлены/i.test(m.text)) pauseAt = t[i];
+    if (m.speaker === 'system' && /возобновлены/i.test(m.text) && pauseAt != null) { paused += t[i] - pauseAt; pauseAt = null; }
+    return Math.max(0, (t[i] - start - paused) / 1000);
+  });
+}
+
+function renderList() {
+  const q = $('#q').value.trim().toLowerCase();
+  const rows = records.filter(r =>
+    (filter === 'all' || r.language === filter || r.channel === filter) &&
+    (!q || r.conversation_id.includes(q) || r.transcript.some(m => m.text.toLowerCase().includes(q))));
+  $('#count').textContent = rows.length + ' из ' + records.length;
+  $('#list').innerHTML = rows.map(r => {
+    const first = r.transcript.find(m => m.speaker === 'client');
+    return `<div class="item ${current === r ? 'active' : ''}" data-id="${r.conversation_id}">
+      <div class="id">${r.conversation_id} ${r.audio_url ? '🎧' : ''}</div>
+      <div class="meta">${r.channel} · ${r.language} · ${r.transcript.length} реплик</div>
+      <div class="preview">${esc(first ? first.text : '')}</div></div>`;
+  }).join('');
+}
+
+function openConv(id) {
+  current = records.find(r => r.conversation_id === id);
+  const r = current, isCall = !!r.audio_url;
+  offsets = isCall ? audioOffsets(r.transcript) : [];
+  $('#hd').innerHTML = `<h1>${r.conversation_id}</h1>
+    <div class="meta">${r.channel} · ${r.language} · ${r.transcript.length} реплик</div>
+    ${isCall ? `<audio id="au" controls preload="metadata" src="audio/${r.conversation_id}.mp3"></audio>
+      <div class="hint">Клик по реплике — перемотка на её момент (±несколько секунд). <a href="${esc(r.audio_url)}" target="_blank">Плеер организаторов</a></div>` : ''}`;
+  $('#tr').innerHTML = r.transcript.map((m, i) => {
+    const ts = isCall ? m.timestamp.slice(11, 19) + ` <span title="позиция в записи">[${fmt(offsets[i])}]</span>` : m.timestamp;
+    return `<div class="msg ${m.speaker} ${isCall ? 'seekable' : ''}" data-i="${i}">
+      <div><div class="ts">${ts}</div><div class="sp">${m.speaker}</div></div><div>${esc(m.text)}</div></div>`;
+  }).join('');
+  $('#tr').scrollTop = 0;
+  if (isCall) {
+    const au = $('#au');
+    au.addEventListener('timeupdate', () => {
+      let k = -1;
+      offsets.forEach((o, i) => { if (o <= au.currentTime && r.transcript[i].speaker !== 'system') k = i; });
+      document.querySelectorAll('.msg.playing').forEach(e => e.classList.remove('playing'));
+      const el = document.querySelector(`.msg[data-i="${k}"]`);
+      if (el) el.classList.add('playing');
+    });
+  }
+  renderList();
+  history.replaceState(null, '', '#' + id);
+}
+
+const fmt = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+
+$('#list').addEventListener('click', e => { const it = e.target.closest('.item'); if (it) openConv(it.dataset.id); });
+$('#tr').addEventListener('click', e => {
+  const m = e.target.closest('.msg.seekable'); const au = $('#au');
+  if (m && au) { au.currentTime = offsets[+m.dataset.i]; au.play(); }
+});
+$('#q').addEventListener('input', renderList);
+document.querySelectorAll('.filters button').forEach(b => b.addEventListener('click', () => {
+  filter = b.dataset.f;
+  document.querySelectorAll('.filters button').forEach(x => x.classList.toggle('on', x === b));
+  renderList();
+}));
+
+renderList();
+openConv(location.hash.slice(1) || 'p4-ru-001');
+</script>
+</body>
+</html>
